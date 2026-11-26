@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Report each agent pane's model and subscription usage to herdr.
 
-For every Claude, Codex, and Pi pane this sets two pane tokens, which the
-sidebar renders as $model and $quota (see ui.sidebar.agents in config.toml):
+For every Claude, Codex, and Pi pane this sets the agent's display name to
+the agent and its model, and a pane token with the usage. The sidebar renders
+the token as $quota, or $quota_high above 85% (see ui.sidebar.agents in
+config.toml). herdr joins the two with " · " and has no setting for that:
 
-    claude · fable · 15% 1d
+    claude:fable-5.2 · 15% 1d
 
 The model comes from the agent's own session file. The quota is the weekly
 limit that applies to that model: percent used and time until it resets.
@@ -32,6 +34,7 @@ TMP = os.environ.get("TMPDIR", "/tmp").rstrip("/")
 STATE_DIR = os.environ.get("HERDR_PLUGIN_STATE_DIR") or tempfile.gettempdir()
 CONFIG_DIR = os.environ.get("HERDR_PLUGIN_CONFIG_DIR", "")
 QUOTA_MAX_AGE = 60
+QUOTA_HIGH_PERCENT = 85
 CODEX_LOOKBACK_DAYS = 30
 
 
@@ -267,14 +270,22 @@ MODEL_READERS = {"claude": claude_model, "codex": codex_model, "pi": pi_model}
 
 
 def short_model(model):
-    """claude-fable-5-2 -> fable, gpt-6-astra -> 6-astra."""
+    """Put the name before the version.
+
+    claude-fable-5-2 -> fable-5.2, claude-3-5-sonnet-20241022 -> sonnet-3.5,
+    gpt-6-astra -> astra-6, gpt-6.2-astra -> astra-6.2. Other names stay as
+    they are.
+    """
     name = model.rsplit("/", 1)[-1]
     name = re.sub(r"\[.*\]$", "", name)
-    if name.startswith("claude-"):
-        name = re.sub(r"(-\d+)+$", "", name[len("claude-"):])
-        name = re.sub(r"^(\d+-)+", "", name)
-    elif name.startswith("gpt-"):
-        name = name[len("gpt-"):]
+    family, _, rest = name.partition("-")
+    if family in ("claude", "gpt") and rest:
+        # A trailing eight-digit part is a release date, not a version.
+        parts = [p for p in rest.split("-") if not re.fullmatch(r"\d{8}", p)]
+        numbers = [p for p in parts if re.fullmatch(r"\d+(\.\d+)*", p)]
+        words = [p for p in parts if p not in numbers]
+        if words:
+            name = "-".join(words + ([".".join(numbers)] if numbers else []))
     return name[:24]
 
 
@@ -442,30 +453,49 @@ def main():
     agents = json.loads(listing.stdout)["result"]["agents"]
 
     for agent in agents:
-        reader = MODEL_READERS.get(agent.get("agent"))
+        kind = agent.get("agent")
+        reader = MODEL_READERS.get(kind)
         if not reader:
             continue
         try:
             found = reader(agent)
         except Exception:
             found = None
-        wanted = {"model": None, "quota": None}
+        label, used = None, None
         if found:
             provider, model = found
-            wanted["model"] = short_model(model)
+            label = f"{kind}:{short_model(model)}"
             try:
-                wanted["quota"] = quota(provider, model)
+                used = quota(provider, model)
             except Exception:
                 pass
 
+        # A quota above the threshold moves to its own token, so the sidebar
+        # config can give it a different color. Rules there cannot do it:
+        # their numeric comparisons do not parse "86% 1d".
+        high = bool(used) and int(used.split("%")[0]) > QUOTA_HIGH_PERCENT
+        wanted = {
+            "quota": None if high else used,
+            "quota_high": used if high else None,
+            # Clears what older versions set.
+            "model": None, "usage": None, "usage_high": None,
+        }
+
         current = agent.get("tokens") or {}
         command = [HERDR, "pane", "report-metadata", agent["pane_id"], "--source", SOURCE]
+        base = len(command)
         for name, value in wanted.items():
             if value and current.get(name) != value:
                 command += ["--token", f"{name}={value}"]
             elif not value and name in current:
                 command += ["--clear-token", name]
-        if len(command) > 6:
+        # The display name replaces the agent name wherever herdr shows it.
+        # --agent makes herdr drop the report if another agent took the pane.
+        if label and agent.get("display_agent") != label:
+            command += ["--agent", kind, "--display-agent", label]
+        elif not label and agent.get("display_agent"):
+            command += ["--agent", kind, "--clear-display-agent"]
+        if len(command) > base:
             subprocess.run(command, capture_output=True, timeout=10)
 
 
