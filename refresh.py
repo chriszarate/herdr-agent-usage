@@ -6,10 +6,11 @@ the agent and its model, and a pane token with the usage. The sidebar renders
 the token as $quota, or $quota_high above 85% (see ui.sidebar.agents in
 config.toml). herdr joins the two with " · " and has no setting for that:
 
-    claude:fable-5.2 · 15% 1d
+    claude:fable-5.2 · 65% 1d
 
 The model comes from the agent's own session file. The quota is the weekly
-limit that applies to that model: percent used and time until it resets.
+limit that applies to that model. The sidebar shows the time until reset
+when the displayed usage exceeds 50%.
 
 Usage responses are cached in $TMPDIR/claude-quota.json and codex-quota.json
 for a minute, so frequent runs make one request.
@@ -400,6 +401,12 @@ def until(epoch):
     return f" {int(seconds // 86400)}d"
 
 
+def format_quota(percent, epoch):
+    percent = round(percent)
+    remaining = until(epoch) if percent > 50 else ""
+    return f"{percent}%{remaining}"
+
+
 def claude_quota(data, model):
     """The weekly limit scoped to this model, else the weekly limit for all."""
     limits = (data or {}).get("limits") or []
@@ -413,7 +420,7 @@ def claude_quota(data, model):
         return None
     reset = limit.get("resets_at")
     epoch = datetime.fromisoformat(reset).timestamp() if reset else None
-    return f"{round(limit['percent'])}%{until(epoch)}"
+    return format_quota(limit["percent"], epoch)
 
 
 def codex_quota(data):
@@ -425,7 +432,7 @@ def codex_quota(data):
     window = max(windows, key=lambda w: w.get("windowDurationMins") or 0)
     if window.get("usedPercent") is None:
         return None
-    return f"{round(window['usedPercent'])}%{until(window.get('resetsAt'))}"
+    return format_quota(window["usedPercent"], window.get("resetsAt"))
 
 
 _usage = {}
