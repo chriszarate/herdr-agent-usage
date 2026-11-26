@@ -1,0 +1,28 @@
+id = "chriszarate.agent-usage"
+name = "Agent usage"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+description = "Report each agent's model and subscription usage as sidebar tokens."
+platforms = ["macos"]
+
+# The plugin has no long-running process: herdr does not supervise one. Each
+# run reports every agent pane, so any of these events brings all rows up to
+# date. Agents change status whenever they use quota, which is also when the
+# numbers move.
+
+[[startup]]
+command = ["python3", "refresh.py"]
+
+[[events]]
+on = "pane.agent_detected"
+command = ["python3", "refresh.py"]
+
+[[events]]
+on = "pane.agent_status_changed"
+command = ["python3", "refresh.py"]
+
+[[actions]]
+id = "refresh"
+title = "Agent usage: refresh"
+contexts = ["workspace", "pane"]
+command = ["python3", "refresh.py"]
