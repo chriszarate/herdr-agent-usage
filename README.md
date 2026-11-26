@@ -1,0 +1,38 @@
+# Herdr agent usage
+
+Show the model and weekly subscription usage for each Claude Code, Codex, or Pi agent in the Herdr sidebar.
+
+```text
+Agents
+  claude:fable-5.2 · 50%
+  codex:astra-6.2 · 85% 1d
+  pi:sonnet-4.6 · 86% 3h
+```
+
+The plugin rounds usage to a whole percent before it applies either threshold.
+
+| Displayed usage | Sidebar token | What the example configuration shows      |
+| --------------- | ------------- | ----------------------------------------- |
+| 0–50%           | `$quota`      | Percent used                              |
+| 51–85%          | `$quota`      | Percent used and time until reset         |
+| 86–100%         | `$quota_high` | Percent used and time until reset, in red |
+
+The time appears only when the provider supplies a reset time. Pi uses the subscription for its active model provider.
+
+## Install
+
+On macOS, use Herdr 0.9.5 or later and Python 3. For Claude usage, sign in to Claude Code so the plugin can read its credential from Keychain. For Codex usage, sign in to the Codex CLI.
+
+```sh
+herdr plugin install chriszarate/herdr-agent-usage
+```
+
+In Herdr’s `config.toml`, include both quota tokens in the agent row. For example:
+
+```toml
+[ui.sidebar.agents]
+rows = [
+  ["state_icon", "workspace", "tab"],
+  ["agent", "$quota", { token = "$quota_high", fg = "#fb4934" }],
+]
+```
