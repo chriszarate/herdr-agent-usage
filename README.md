@@ -3,10 +3,14 @@
 Show the model and weekly subscription usage for each Claude Code, Codex, or Pi agent in the Herdr sidebar.
 
 ```text
-Agents
-  claude:fable-5.2 · 50%
-  codex:astra-6.2 · 85% 1d
+agents
+
+○ my-project
+  claude:fable-5.2 · 40%
+● my-project
   pi:sonnet-4.6 · 86% 3h
+○ my-other-project
+  codex:astra-6.2 · 81% 1d
 ```
 
 The plugin rounds usage to a whole percent before it applies either threshold.
