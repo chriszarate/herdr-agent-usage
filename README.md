@@ -25,7 +25,7 @@ The time appears only when the provider supplies a reset time. Pi uses the subsc
 
 ## Install
 
-On macOS, use Herdr 0.9.5 or later and Python 3. For Claude usage, sign in to Claude Code so the plugin can read its credential from Keychain. For Codex usage, sign in to the Codex CLI.
+On macOS, use Herdr 0.9.5 or later and Python 3. For Claude usage, sign in to Claude Code so the plugin can read its credential from Keychain, or from `~/.claude/.credentials.json` when Herdr runs over SSH and Keychain is locked. For Codex usage, sign in to the Codex CLI.
 
 ```sh
 herdr plugin install chriszarate/herdr-agent-usage

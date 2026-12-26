@@ -315,23 +315,58 @@ def read_cache(path):
         return None
 
 
+def claude_tokens():
+    """Return Claude Code's OAuth access tokens, the one that expires last first.
+
+    Claude Code keeps its credentials in the login keychain. The keychain is
+    locked for every process started over SSH, which includes a herdr server
+    started that way and this hook. Claude Code then writes its credentials
+    to ~/.claude/.credentials.json instead. Sessions started both ways leave
+    two copies, and either one can be the expired one, so read both.
+    """
+    sources = []
+    try:
+        sources.append(subprocess.run(
+            ["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
+            capture_output=True, text=True, timeout=4,
+        ).stdout)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        with open(f"{HOME}/.claude/.credentials.json", encoding="utf-8") as handle:
+            sources.append(handle.read())
+    except OSError:
+        pass
+
+    expiry = {}
+    for source in sources:
+        try:
+            oauth = json.loads(source).get("claudeAiOauth") or {}
+        except (ValueError, AttributeError):
+            continue
+        token = oauth.get("accessToken")
+        if token:
+            expiry[token] = max(expiry.get(token, 0), oauth.get("expiresAt") or 0)
+    return sorted(expiry, key=expiry.get, reverse=True)
+
+
 def fetch_claude(path):
-    # The token goes from the keychain to the request header and nowhere else.
-    secret = subprocess.run(
-        ["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
-        capture_output=True, text=True, timeout=4,
-    ).stdout
-    token = (json.loads(secret).get("claudeAiOauth") or {}).get("accessToken")
-    if not token:
-        return
-    request = urllib.request.Request(
-        "https://api.anthropic.com/api/oauth/usage",
-        headers={"Authorization": f"Bearer {token}", "anthropic-beta": "oauth-2025-04-20"},
-    )
-    with urllib.request.urlopen(request, timeout=4) as response:
-        payload = json.load(response)
-    if "limits" in payload:
-        write_cache(path, payload)
+    # A token goes from the keychain or the credentials file to the request
+    # header and nowhere else.
+    for token in claude_tokens():
+        request = urllib.request.Request(
+            "https://api.anthropic.com/api/oauth/usage",
+            headers={"Authorization": f"Bearer {token}", "anthropic-beta": "oauth-2025-04-20"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=4) as response:
+                payload = json.load(response)
+        except (OSError, ValueError):
+            # An expired token gets a 401. Try the other copy.
+            continue
+        if "limits" in payload:
+            write_cache(path, payload)
+            return
 
 
 def fetch_codex(path):
